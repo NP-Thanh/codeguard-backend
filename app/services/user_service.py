@@ -77,10 +77,6 @@ def change_user_password(
     user: User,
     data: ChangePasswordRequest
 ) -> None:
-    """
-    Đổi mật khẩu cho user.
-    Raise ValueError với thông báo lỗi cụ thể nếu không hợp lệ.
-    """
     # 1. Xác thực mật khẩu hiện tại
     if not verify_password(data.current_password, user.password_hash):
         raise ValueError("Current password is incorrect")
