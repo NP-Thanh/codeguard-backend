@@ -9,5 +9,6 @@ pyjwt
 python-multipart
 email-validator
 redis
+boto3
 pytest
 httpx

@@ -55,3 +55,8 @@ class Repository(Base):
 
     # Relationship để tiện truy cập owner
     owner: Mapped["User"] = relationship("User", back_populates="repositories")  # noqa: F821
+    files: Mapped[list["File"]] = relationship(
+        "File",
+        back_populates="repository",
+        cascade="all, delete-orphan"
+    )  # noqa: F821

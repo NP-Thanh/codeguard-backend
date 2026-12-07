@@ -12,6 +12,10 @@ class Settings(BaseSettings):
 
     redis_url: str
 
+    # AWS
+    aws_region: str = "ap-southeast-2"
+    s3_bucket_storage: str = "codeguard-storage-file"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8"

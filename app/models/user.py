@@ -77,3 +77,7 @@ class User(Base):
         back_populates="owner",
         cascade="all, delete-orphan"
     )
+    uploaded_files: Mapped[list["File"]] = relationship(
+        "File",
+        back_populates="uploader"
+    )  # noqa: F821
