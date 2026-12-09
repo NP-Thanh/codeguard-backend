@@ -10,6 +10,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.repository import Repository
+    from app.models.repo_member import RepoMember
 
 
 class User(Base):
@@ -81,3 +82,8 @@ class User(Base):
         "File",
         back_populates="uploader"
     )  # noqa: F821
+    repo_memberships: Mapped[list["RepoMember"]] = relationship(
+        "RepoMember",
+        back_populates="user",
+        cascade="all, delete-orphan"
+    )

@@ -1,9 +1,15 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.repo_member import RepoMember
 
 
 class Repository(Base):
@@ -60,3 +66,13 @@ class Repository(Base):
         back_populates="repository",
         cascade="all, delete-orphan"
     )  # noqa: F821
+    members: Mapped[list["RepoMember"]] = relationship(
+        "RepoMember",
+        back_populates="repository",
+        cascade="all, delete-orphan"
+    )
+
+    @property
+    def member_count(self) -> int:
+        """Số thành viên đã active (không tính owner)."""
+        return sum(1 for m in self.members if m.status == "active")

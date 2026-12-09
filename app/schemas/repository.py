@@ -34,6 +34,7 @@ class RepositoryResponse(BaseModel):
     is_private: bool
     owner_id: int
     owner: OwnerInfo
+    member_count: int
     created_at: datetime
     updated_at: datetime
 
@@ -47,6 +48,7 @@ class RepositoryListResponse(BaseModel):
     is_private: bool
     owner_id: int
     owner: OwnerInfo
+    member_count: int
     created_at: datetime
     updated_at: datetime
 

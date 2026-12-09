@@ -23,6 +23,7 @@ from app.services.file_service import (
     open_file,
     request_upload_url,
 )
+from app.services.member_service import is_active_member
 
 router = APIRouter(
     prefix="/repositories/{repo_id}/files",
@@ -40,6 +41,22 @@ def _get_repo_and_assert_owner(repo_id: int, user: User, db: Session):
         assert_repo_owner(repo, user)
     except PermissionError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+
+    return repo
+
+
+def _get_repo_and_assert_upload_access(repo_id: int, user: User, db: Session):
+    """Owner hoặc thành viên active đều được upload."""
+    try:
+        repo = get_repo_or_raise(db, repo_id)
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+    if repo.owner_id != user.id and not is_active_member(db, repo_id, user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the repository owner or active members can upload files"
+        )
 
     return repo
 
@@ -76,7 +93,7 @@ def get_upload_url(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    repo = _get_repo_and_assert_owner(repo_id, current_user, db)
+    repo = _get_repo_and_assert_upload_access(repo_id, current_user, db)
 
     try:
         return request_upload_url(
@@ -108,7 +125,7 @@ def confirm_file_upload(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    repo = _get_repo_and_assert_owner(repo_id, current_user, db)
+    repo = _get_repo_and_assert_upload_access(repo_id, current_user, db)
 
     try:
         return confirm_upload(
