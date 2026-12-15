@@ -167,6 +167,7 @@ class FileVersionResponse(BaseModel):
     file_size: int
     content_type: str
     commit_message: str | None
+    restored_from_version: int | None
     uploaded_by: int | None
     uploader: UploaderInfo | None
     is_current: bool
@@ -183,3 +184,11 @@ class FileVersionDownloadResponse(BaseModel):
     file_size: int
     download_url: str
     expires_in: int
+
+
+class RestoreVersionRequest(BaseModel):
+    commit_message: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Mô tả lý do restore (tùy chọn). Mặc định: 'Restored to version {n}'",
+    )

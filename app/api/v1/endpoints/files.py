@@ -11,6 +11,7 @@ from app.schemas.file import (
     FileResponse,
     FileVersionDownloadResponse,
     FileVersionResponse,
+    RestoreVersionRequest,
     UploadConfirmRequest,
     UploadURLRequest,
     UploadURLResponse,
@@ -31,6 +32,7 @@ from app.services.file_service import (
     open_file,
     rename_file,
     request_upload_url,
+    restore_version,
 )
 
 router = APIRouter(
@@ -212,7 +214,9 @@ def download_file(
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     try:
-        return open_file(file_record)
+        return open_file(db, file_record)
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
 
@@ -325,3 +329,48 @@ def download_file_version(
         return download_version(file_record, version)
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# POST /repositories/{repo_id}/files/{file_id}/versions/{version_number}/restore
+# Khôi phục file về một version cũ — tạo version mới trỏ về S3 object cũ
+# ---------------------------------------------------------------------------
+@router.post(
+    "/{file_id}/versions/{version_number}/restore",
+    response_model=FileResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Khôi phục file về một version cụ thể",
+)
+def restore_file_version(
+    repo_id: int,
+    file_id: int,
+    version_number: int,
+    body: RestoreVersionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Tạo một version mới (v = current + 1) có nội dung giống version_number đã chỉ định.
+    Lịch sử cũ không bị xóa — có thể xem lại hoặc restore tiếp bất kỳ lúc nào.
+    Quyền: owner hoặc active member.
+    """
+    repo = _repo_write(repo_id, current_user, db)
+    try:
+        file_record = get_file_or_raise(db, repo_id, file_id)
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    try:
+        version = get_version_or_raise(db, file_id, version_number)
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    try:
+        return restore_version(
+            db=db,
+            repo=repo,
+            file_record=file_record,
+            version=version,
+            restorer=current_user,
+            commit_message=body.commit_message,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

@@ -17,11 +17,13 @@ class FileVersion(Base):
     """
     Mỗi lần upload mới hoặc update một file → tạo một FileVersion.
 
-    version_number  : bắt đầu từ 1, tăng dần mỗi lần update.
-    s3_key          : key riêng biệt cho từng version trên S3.
-                      Dạng: repos/{repo_id}/{folder_path}/versions/{n}/{filename}
-    commit_message  : optional, giống commit message khi push code.
-    is_current      : True nếu đây là version mới nhất (chỉ một row True mỗi file).
+    version_number          : bắt đầu từ 1, tăng dần mỗi lần update/restore.
+    s3_key                  : S3 key của version này. Với restore thì trùng
+                              s3_key với version gốc — do đó KHÔNG còn UNIQUE.
+    restored_from_version   : nếu đây là version được tạo bằng restore, lưu
+                              version_number gốc để hiển thị trong lịch sử.
+    commit_message          : optional, giống commit message khi push code.
+    is_current              : True nếu đây là version mới nhất.
     """
     __tablename__ = "file_versions"
 
@@ -48,9 +50,8 @@ class FileVersion(Base):
     s3_key: Mapped[str] = mapped_column(
         String(767),
         nullable=False,
-        unique=True,
         index=True,
-        comment="S3 key riêng của version này",
+        comment="S3 key của version này — có thể trùng khi restore",
     )
 
     file_size: Mapped[int] = mapped_column(
@@ -69,6 +70,12 @@ class FileVersion(Base):
         Text,
         nullable=True,
         comment="Mô tả thay đổi, tùy chọn",
+    )
+
+    restored_from_version: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="Nếu là restore, lưu version_number gốc được restore về",
     )
 
     uploaded_by: Mapped[int | None] = mapped_column(

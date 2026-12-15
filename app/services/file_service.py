@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 from app.core.s3 import (
     DOWNLOAD_URL_EXPIRES,
     UPLOAD_URL_EXPIRES,
-    build_s3_key,
     build_s3_version_key,
     check_s3_object_exists,
     delete_file_from_s3,
@@ -184,17 +183,17 @@ def confirm_upload(
                 f"File '{filename}' already exists. Use existing_file_id to update it."
             )
 
-        # Lấy folder_path để build canonical s3_key (không kèm /versions/1/)
+        # Lấy folder_path để build s3_key cho file record
         folder_path: str | None = None
         if folder_id is not None:
             folder = get_folder_or_raise(db, repo.id, folder_id)
             folder_path = folder.path
 
-        canonical_key = build_s3_key(repo.id, filename, folder_path)
-
+        # files.s3_key trỏ thẳng về s3_key của version hiện tại
+        # (không dùng canonical key ảo nữa — object thực tế trên S3 là version key)
         file_record = File(
             filename=filename,
-            s3_key=canonical_key,
+            s3_key=s3_key,          # s3_key của v1 = repos/{repo_id}/{folder}/versions/1/{filename}
             file_size=file_size,
             content_type=content_type,
             current_version=1,
@@ -249,12 +248,8 @@ def confirm_upload(
         )
         db.add(version)
 
-        # Cập nhật file_record trỏ về version mới nhất
-        file_record.s3_key = build_s3_key(
-            repo.id,
-            filename,
-            _get_folder_path(db, repo.id, folder_id),
-        )
+        # Cập nhật file_record trỏ về s3_key của version mới nhất
+        file_record.s3_key = s3_key     # s3_key của version này chính là object thực tế trên S3
         file_record.file_size = file_size
         file_record.content_type = content_type
         file_record.current_version = next_version
@@ -298,18 +293,31 @@ def list_files(
 # Download file (version hiện tại)
 # ---------------------------------------------------------------------------
 
-def open_file(file_record: File) -> FileDownloadResponse:
+def open_file(db: Session, file_record: File) -> FileDownloadResponse:
+    """
+    Luôn lấy s3_key từ FileVersion is_current=True thay vì files.s3_key
+    để tránh trường hợp files.s3_key lưu canonical key ảo (data cũ).
+    """
+    current_ver = db.scalar(
+        select(FileVersion).where(
+            FileVersion.file_id == file_record.id,
+            FileVersion.is_current == True,  # noqa: E712
+        )
+    )
+    if current_ver is None:
+        raise LookupError("No current version found for this file")
+
     url = generate_download_presigned_url(
-        s3_key=file_record.s3_key,
+        s3_key=current_ver.s3_key,
         expires_in=DOWNLOAD_URL_EXPIRES,
     )
     return FileDownloadResponse(
         filename=file_record.filename,
-        content_type=file_record.content_type,
-        file_size=file_record.file_size,
+        content_type=current_ver.content_type,
+        file_size=current_ver.file_size,
         download_url=url,
         expires_in=DOWNLOAD_URL_EXPIRES,
-        version_number=file_record.current_version,
+        version_number=current_ver.version_number,
     )
 
 
@@ -350,8 +358,22 @@ def rename_file(db: Session, repo: Repository, file_record: File, new_filename: 
         raise ValueError(f"File '{new_filename}' already exists in this location")
 
     folder_path = _get_folder_path(db, repo.id, file_record.folder_id)
+    new_s3_key = build_s3_version_key(
+        repo.id, new_filename, file_record.current_version, folder_path
+    )
     file_record.filename = new_filename
-    file_record.s3_key = build_s3_key(repo.id, new_filename, folder_path)
+    file_record.s3_key = new_s3_key
+
+    # Cập nhật s3_key trên FileVersion is_current để khớp
+    current_ver = db.scalar(
+        select(FileVersion).where(
+            FileVersion.file_id == file_record.id,
+            FileVersion.is_current == True,  # noqa: E712
+        )
+    )
+    if current_ver:
+        current_ver.s3_key = new_s3_key
+
     db.commit()
     db.refresh(file_record)
     return file_record
@@ -396,3 +418,71 @@ def download_version(file_record: File, version: FileVersion) -> FileVersionDown
         download_url=url,
         expires_in=DOWNLOAD_URL_EXPIRES,
     )
+
+
+# ---------------------------------------------------------------------------
+# Restore về một version cũ
+# ---------------------------------------------------------------------------
+
+def restore_version(
+    db: Session,
+    repo: Repository,
+    file_record: File,
+    version: FileVersion,
+    restorer: User,
+    commit_message: str | None,
+) -> File:
+    """
+    Khôi phục file về nội dung của version_number đã chỉ định bằng cách
+    tạo một FileVersion mới (v = current + 1) có s3_key trỏ về cùng S3
+    object với version cũ — không copy dữ liệu trên S3.
+
+    Ví dụ: file đang ở v3, restore về v1 → tạo v4 với s3_key của v1.
+    Lịch sử không bị xóa, v1/v2/v3 vẫn còn nguyên.
+
+    Raise ValueError : không thể restore về chính version hiện tại.
+    """
+    if version.version_number == file_record.current_version:
+        raise ValueError(
+            f"Version {version.version_number} is already the current version"
+        )
+
+    next_version = file_record.current_version + 1
+    restore_message = (
+        commit_message
+        or f"Restored to version {version.version_number}"
+    )
+
+    # Bỏ flag is_current của version hiện tại
+    old_current = db.scalars(
+        select(FileVersion).where(
+            FileVersion.file_id == file_record.id,
+            FileVersion.is_current == True,  # noqa: E712
+        )
+    ).all()
+    for v in old_current:
+        v.is_current = False
+
+    # Tạo version mới trỏ về cùng s3_key với version được restore
+    new_version = FileVersion(
+        file_id=file_record.id,
+        version_number=next_version,
+        s3_key=version.s3_key,
+        file_size=version.file_size,
+        content_type=version.content_type,
+        commit_message=restore_message,
+        restored_from_version=version.version_number,
+        uploaded_by=restorer.id,
+        is_current=True,
+    )
+    db.add(new_version)
+
+    # Cập nhật file_record
+    file_record.file_size = version.file_size
+    file_record.content_type = version.content_type
+    file_record.current_version = next_version
+    # s3_key canonical của file trỏ về nội dung mới nhất (giữ nguyên path, chỉ nội dung thay đổi)
+
+    db.commit()
+    db.refresh(file_record)
+    return file_record
