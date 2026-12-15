@@ -10,6 +10,8 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.repo_member import RepoMember
+    from app.models.folder import Folder
+    from app.models.file import File
 
 
 class Repository(Base):
@@ -64,7 +66,13 @@ class Repository(Base):
     files: Mapped[list["File"]] = relationship(
         "File",
         back_populates="repository",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+    )  # noqa: F821
+
+    folders: Mapped[list["Folder"]] = relationship(
+        "Folder",
+        back_populates="repository",
+        cascade="all, delete-orphan",
     )  # noqa: F821
     members: Mapped[list["RepoMember"]] = relationship(
         "RepoMember",

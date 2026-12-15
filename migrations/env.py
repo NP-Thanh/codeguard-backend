@@ -7,7 +7,9 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models.user import User  # noqa: F401
 from app.models.repository import Repository  # noqa: F401
+from app.models.folder import Folder  # noqa: F401
 from app.models.file import File  # noqa: F401
+from app.models.file_version import FileVersion  # noqa: F401
 from app.models.repo_member import RepoMember  # noqa: F401
 
 config = context.config

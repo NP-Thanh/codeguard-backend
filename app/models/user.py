@@ -11,6 +11,9 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.repository import Repository
     from app.models.repo_member import RepoMember
+    from app.models.folder import Folder
+    from app.models.file import File
+    from app.models.file_version import FileVersion
 
 
 class User(Base):
@@ -80,7 +83,20 @@ class User(Base):
     )
     uploaded_files: Mapped[list["File"]] = relationship(
         "File",
-        back_populates="uploader"
+        back_populates="uploader",
+        foreign_keys="File.uploaded_by",
+    )  # noqa: F821
+
+    created_folders: Mapped[list["Folder"]] = relationship(
+        "Folder",
+        back_populates="creator",
+        foreign_keys="Folder.created_by",
+    )  # noqa: F821
+
+    file_versions: Mapped[list["FileVersion"]] = relationship(
+        "FileVersion",
+        back_populates="uploader",
+        foreign_keys="FileVersion.uploaded_by",
     )  # noqa: F821
     repo_memberships: Mapped[list["RepoMember"]] = relationship(
         "RepoMember",

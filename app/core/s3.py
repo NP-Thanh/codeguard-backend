@@ -32,9 +32,31 @@ def get_s3_client():
     return _s3_client
 
 
-def build_s3_key(repo_id: int, filename: str) -> str:
-    """Cấu trúc key: repos/<repo_id>/<filename>"""
+def build_s3_key(repo_id: int, filename: str, folder_path: str | None = None) -> str:
+    """
+    Cấu trúc key cho version hiện tại (không kèm version number).
+    - Không có folder : repos/{repo_id}/{filename}
+    - Có folder       : repos/{repo_id}/{folder_path}/{filename}
+    """
+    if folder_path:
+        return f"repos/{repo_id}/{folder_path}/{filename}"
     return f"repos/{repo_id}/{filename}"
+
+
+def build_s3_version_key(
+    repo_id: int,
+    filename: str,
+    version_number: int,
+    folder_path: str | None = None,
+) -> str:
+    """
+    Cấu trúc key riêng cho từng version — dùng bởi FileVersion.
+    - Không có folder : repos/{repo_id}/versions/{n}/{filename}
+    - Có folder       : repos/{repo_id}/{folder_path}/versions/{n}/{filename}
+    """
+    if folder_path:
+        return f"repos/{repo_id}/{folder_path}/versions/{version_number}/{filename}"
+    return f"repos/{repo_id}/versions/{version_number}/{filename}"
 
 
 # ---------------------------------------------------------------------------
