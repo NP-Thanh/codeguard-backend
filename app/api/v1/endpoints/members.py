@@ -11,6 +11,7 @@ from app.schemas.user import MessageResponse
 from app.services.member_service import (
     accept_invitation,
     invite_member,
+    leave_repo,
     list_members,
     remove_member,
 )
@@ -79,6 +80,32 @@ def accept_repo_invitation(
         return accept_invitation(db, repo, current_user)
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# DELETE /repositories/{repo_id}/members/me
+# Member tự rời khỏi repo
+# ---------------------------------------------------------------------------
+@router.delete(
+    "/me",
+    response_model=MessageResponse,
+    summary="Tự rời khỏi repo (member)"
+)
+def leave_repo_endpoint(
+    repo_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    repo = _get_repo_or_404(repo_id, db)
+
+    try:
+        leave_repo(db, repo, current_user)
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+    return {"message": "You have left the repository"}
 
 
 # ---------------------------------------------------------------------------

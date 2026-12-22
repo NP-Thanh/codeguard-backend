@@ -12,6 +12,11 @@ from app.schemas.user import ChangePasswordRequest, UserRegister
 
 
 def register_user(db: Session, user_data: UserRegister) -> User:
+    # Kiểm tra độ mạnh mật khẩu trước
+    errors = validate_password_strength(user_data.password)
+    if errors:
+        raise ValueError(errors[0])
+
     existing_user = db.scalar(
         select(User).where(
             or_(

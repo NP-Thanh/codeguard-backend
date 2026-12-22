@@ -1,11 +1,21 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.db.deps import get_db
+from app.models.file import File
+from app.models.folder import Folder
 from app.models.user import User
 from app.schemas.folder import FolderCreate, FolderRename, FolderResponse, FolderTreeNode, RepoTreeResponse
 from app.schemas.user import MessageResponse
+from app.services.file_service import (
+    assert_read_access,
+    assert_repo_owner,
+    assert_write_access,
+    delete_file,
+    get_repo_or_raise,
+)
 from app.services.folder_service import (
     create_folder,
     delete_folder,
@@ -13,12 +23,6 @@ from app.services.folder_service import (
     get_folder_tree,
     list_folders,
     rename_folder,
-)
-from app.services.file_service import (
-    get_repo_or_raise,
-    assert_repo_owner,
-    assert_write_access,
-    assert_read_access,
 )
 
 router = APIRouter(
@@ -37,7 +41,7 @@ def _repo_read(repo_id: int, user: User, db: Session):
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     try:
-        assert_read_access(repo, user)
+        assert_read_access(db, repo, user)
     except PermissionError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     return repo
@@ -205,5 +209,29 @@ def delete_repo_folder(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
     folder_path = folder.path
+
+    # Thu thập tất cả file trong folder này và toàn bộ sub-folders (cascade)
+    affected_folder_ids_q = select(Folder.id).where(
+        Folder.repository_id == repo_id,
+        or_(
+            Folder.id == folder_id,
+            Folder.path.like(f"{folder_path}/%"),
+        ),
+    )
+    files_to_delete = db.scalars(
+        select(File).where(
+            File.repository_id == repo_id,
+            File.folder_id.in_(affected_folder_ids_q),
+        )
+    ).all()
+
+    # Xóa S3 objects + DB records cho từng file
+    for f in files_to_delete:
+        try:
+            delete_file(db, f)
+        except Exception:
+            pass  # Tiếp tục dù một file fail S3 — không để S3 chặn DB cleanup
+
+    # Xóa folder (cascade xóa sub-folders trong DB)
     delete_folder(db, folder)
     return {"message": f"Folder '{folder_path}' and all its contents deleted successfully"}

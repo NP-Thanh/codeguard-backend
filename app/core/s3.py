@@ -145,6 +145,34 @@ def check_s3_object_exists(s3_key: str) -> tuple[bool, int]:
 
 
 # ---------------------------------------------------------------------------
+# Rename (copy + delete) S3 object
+# ---------------------------------------------------------------------------
+
+def rename_s3_object(old_key: str, new_key: str) -> None:
+    """
+    S3 không có rename native — copy sang key mới rồi xóa key cũ.
+    Nếu old_key == new_key thì không làm gì.
+    """
+    if old_key == new_key:
+        return
+    client = get_s3_client()
+    try:
+        client.copy_object(
+            Bucket=settings.s3_bucket_storage,
+            CopySource={"Bucket": settings.s3_bucket_storage, "Key": old_key},
+            Key=new_key,
+        )
+        client.delete_object(
+            Bucket=settings.s3_bucket_storage,
+            Key=old_key,
+        )
+    except ClientError as e:
+        raise RuntimeError(
+            f"Failed to rename S3 object: {e.response['Error']['Message']}"
+        ) from e
+
+
+# ---------------------------------------------------------------------------
 # Xóa object
 # ---------------------------------------------------------------------------
 

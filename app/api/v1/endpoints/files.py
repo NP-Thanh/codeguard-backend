@@ -51,7 +51,7 @@ def _repo_read(repo_id: int, user: User, db: Session):
     except LookupError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     try:
-        assert_read_access(repo, user)
+        assert_read_access(db, repo, user)
     except PermissionError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     return repo

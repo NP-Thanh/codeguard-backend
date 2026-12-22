@@ -105,6 +105,32 @@ def accept_invitation(
 
 
 # ---------------------------------------------------------------------------
+# Member tự rời repo
+# ---------------------------------------------------------------------------
+
+def leave_repo(
+    db: Session,
+    repo: Repository,
+    current_user: User,
+) -> None:
+    """
+    Member (active hoặc pending) tự rời khỏi repo.
+
+    Raise PermissionError : owner không thể rời repo của chính mình.
+    Raise LookupError     : user không thuộc repo này.
+    """
+    if repo.owner_id == current_user.id:
+        raise PermissionError("Repository owner cannot leave their own repository")
+
+    record = _get_member_record(db, repo.id, current_user.id)
+    if record is None:
+        raise LookupError("You are not a member of this repository")
+
+    db.delete(record)
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
 # Owner xóa thành viên (hoặc thu hồi lời mời)
 # ---------------------------------------------------------------------------
 

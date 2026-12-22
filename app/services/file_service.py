@@ -1,5 +1,9 @@
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.core.s3 import (
     DOWNLOAD_URL_EXPIRES,
@@ -9,6 +13,7 @@ from app.core.s3 import (
     delete_file_from_s3,
     generate_download_presigned_url,
     generate_upload_presigned_url,
+    rename_s3_object,
 )
 from app.models.file import File
 from app.models.file_version import FileVersion
@@ -45,10 +50,12 @@ def assert_write_access(db: Session, repo: Repository, user: User) -> None:
         raise PermissionError("Only the repository owner or active members can perform this action")
 
 
-def assert_read_access(repo: Repository, user: User) -> None:
-    """Với repo private: chỉ owner xem được. Repo public: ai cũng xem."""
+def assert_read_access(db: Session, repo: Repository, user: User) -> None:
+    """Với repo private: owner hoặc active member mới xem được. Repo public: ai cũng xem."""
     if repo.is_private and repo.owner_id != user.id:
-        raise PermissionError("You do not have access to this repository")
+        from app.services.member_service import is_active_member
+        if not is_active_member(db, repo.id, user.id):
+            raise PermissionError("You do not have access to this repository")
 
 
 def get_folder_or_raise(db: Session, repo_id: int, folder_id: int) -> Folder:
@@ -157,10 +164,20 @@ def confirm_upload(
     - existing_file_id = None → tạo File mới + FileVersion v1
     - existing_file_id != None → tạo FileVersion v(n+1), cập nhật File
     """
-    # Không cho confirm s3_key đã tồn tại trong file_versions
-    already = db.scalar(select(FileVersion).where(FileVersion.s3_key == s3_key))
+    # Không cho confirm s3_key đã tồn tại trong file_versions (với is_current=True)
+    already = db.scalar(
+        select(FileVersion).where(
+            FileVersion.s3_key == s3_key,
+            FileVersion.is_current == True,  # noqa: E712
+        )
+    )
     if already:
         raise ValueError("This s3_key has already been confirmed")
+
+    # Validate s3_key phải thuộc repo này (chống client gửi s3_key của repo khác)
+    expected_prefix = f"repos/{repo.id}/"
+    if not s3_key.startswith(expected_prefix):
+        raise ValueError("Invalid s3_key: does not belong to this repository")
 
     exists, file_size = check_s3_object_exists(s3_key)
     if not exists:
@@ -333,8 +350,8 @@ def delete_file(db: Session, file_record: File) -> None:
     for v in versions:
         try:
             delete_file_from_s3(v.s3_key)
-        except RuntimeError:
-            pass  # Tiếp tục dù một version fail — không để S3 chặn DB cleanup
+        except RuntimeError as exc:
+            logger.warning("S3 delete failed for key %s: %s", v.s3_key, exc)
 
     db.delete(file_record)  # cascade xóa hết FileVersion rows
     db.commit()
@@ -361,16 +378,21 @@ def rename_file(db: Session, repo: Repository, file_record: File, new_filename: 
     new_s3_key = build_s3_version_key(
         repo.id, new_filename, file_record.current_version, folder_path
     )
-    file_record.filename = new_filename
-    file_record.s3_key = new_s3_key
 
-    # Cập nhật s3_key trên FileVersion is_current để khớp
+    # Cập nhật s3_key trên FileVersion is_current và rename S3 object
     current_ver = db.scalar(
         select(FileVersion).where(
             FileVersion.file_id == file_record.id,
             FileVersion.is_current == True,  # noqa: E712
         )
     )
+    old_s3_key = current_ver.s3_key if current_ver else file_record.s3_key
+
+    # Rename trên S3 trước — nếu fail thì không cập nhật DB
+    rename_s3_object(old_s3_key, new_s3_key)
+
+    file_record.filename = new_filename
+    file_record.s3_key = new_s3_key
     if current_ver:
         current_ver.s3_key = new_s3_key
 
