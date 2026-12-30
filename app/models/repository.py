@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.repo_member import RepoMember
     from app.models.folder import Folder
     from app.models.file import File
+    from app.models.commit import Commit
 
 
 class Repository(Base):
@@ -79,6 +80,11 @@ class Repository(Base):
         back_populates="repository",
         cascade="all, delete-orphan"
     )
+    commits: Mapped[list["Commit"]] = relationship(
+        "Commit",
+        back_populates="repository",
+        cascade="all, delete-orphan",
+    )  # noqa: F821
 
     @property
     def member_count(self) -> int:

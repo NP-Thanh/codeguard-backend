@@ -103,3 +103,8 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan"
     )
+    commits: Mapped[list["Commit"]] = relationship(
+        "Commit",
+        back_populates="author",
+        foreign_keys="Commit.author_id",
+    )  # noqa: F821

@@ -11,6 +11,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.file import File
     from app.models.user import User
+    from app.models.commit import Commit
 
 
 class FileVersion(Base):
@@ -92,6 +93,14 @@ class FileVersion(Base):
         comment="True nếu đây là version hiện tại của file",
     )
 
+    commit_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("commits.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Commit mà version này thuộc về (một lần upload/restore)",
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,
@@ -108,4 +117,9 @@ class FileVersion(Base):
         "User",
         back_populates="file_versions",
         foreign_keys=[uploaded_by],
+    )
+
+    commit: Mapped["Commit | None"] = relationship(
+        "Commit",
+        back_populates="file_versions",
     )

@@ -25,6 +25,7 @@ from app.schemas.file import (
     FileVersionDownloadResponse,
     UploadURLResponse,
 )
+from app.services.commit_service import create_commit
 
 
 # ---------------------------------------------------------------------------
@@ -206,6 +207,14 @@ def confirm_upload(
             folder = get_folder_or_raise(db, repo.id, folder_id)
             folder_path = folder.path
 
+        # Mỗi lần confirm là một commit trong lịch sử repo
+        commit = create_commit(
+            db,
+            repo,
+            uploader,
+            commit_message or f"Add '{filename}'",
+        )
+
         # files.s3_key trỏ thẳng về s3_key của version hiện tại
         # (không dùng canonical key ảo nữa — object thực tế trên S3 là version key)
         file_record = File(
@@ -230,6 +239,7 @@ def confirm_upload(
             commit_message=commit_message,
             uploaded_by=uploader.id,
             is_current=True,
+            commit_id=commit.id,
         )
         db.add(version)
 
@@ -242,6 +252,14 @@ def confirm_upload(
             )
 
         next_version = file_record.current_version + 1
+
+        # Mỗi lần update file cũng là một commit trong lịch sử repo
+        commit = create_commit(
+            db,
+            repo,
+            uploader,
+            commit_message or f"Update '{filename}'",
+        )
 
         # Đánh dấu tất cả version cũ là not current
         old_versions = db.scalars(
@@ -262,6 +280,7 @@ def confirm_upload(
             commit_message=commit_message,
             uploaded_by=uploader.id,
             is_current=True,
+            commit_id=commit.id,
         )
         db.add(version)
 
@@ -475,6 +494,14 @@ def restore_version(
         or f"Restored to version {version.version_number}"
     )
 
+    # Restore per-file cũng tạo một commit riêng trong timeline repo
+    commit = create_commit(
+        db,
+        repo,
+        restorer,
+        restore_message,
+    )
+
     # Bỏ flag is_current của version hiện tại
     old_current = db.scalars(
         select(FileVersion).where(
@@ -496,6 +523,7 @@ def restore_version(
         restored_from_version=version.version_number,
         uploaded_by=restorer.id,
         is_current=True,
+        commit_id=commit.id,
     )
     db.add(new_version)
 

@@ -171,6 +171,7 @@ class FileVersionResponse(BaseModel):
     uploaded_by: int | None
     uploader: UploaderInfo | None
     is_current: bool
+    commit_id: int | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
